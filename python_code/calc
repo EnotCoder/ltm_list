@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
-import sys
+import math
 import os
-import tty
+import re
+import sys
 import termios
-import operator
+import tty
 
-BUTTONS = {
-     1: "1",  2: "2",  3: "3",  4: "*",
-     5: "4",  6: "5",  7: "6",  8: "/",
-     9: "7", 10: "8", 11: "9", 12: "+",
-    13: "x", 14: "0", 15: "=", 16: "-",
-}
-
+# (надпись на кнопке, что она вставляет в выражение)
+LAYOUT = [
+    ("1", "1"), ("2", "2"), ("3", "3"), ("×", "*"),
+    ("4", "4"), ("5", "5"), ("6", "6"), ("÷", "/"),
+    ("7", "7"), ("8", "8"), ("9", "9"), ("+", "+"),
+    ("C", "C"), ("0", "0"), ("=", "="), ("−", "-"),
+    ("√", "√"), ("^", "^"), (".", "."), ("⌫", "BS"),
+]
+BUTTONS = {i: b for i, b in enumerate(LAYOUT, start=1)}
+COLS = 4
+ROWS = len(LAYOUT) // COLS
+OPERATORS = "+-*/^"
 MAX_LEN = 9
 
+SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
 expr = ""
+fresh = False       # на экране результат: следующая цифра начнёт новый пример
 chose_mode = False
 cursor = 1
 mode_idx = 0
@@ -27,137 +36,202 @@ def getch():
         tty.setraw(fd)
         ch = sys.stdin.read(1)
         if ch == "\x1b":
-            seq = ch + sys.stdin.read(2)
-            return seq
+            return ch + sys.stdin.read(2)
         return ch
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
-def eval_expr(expr: str) -> str:
-    ops = {
-        "+": operator.add, "-": operator.sub,
-        "*": operator.mul, "/": operator.truediv,
-    }
-    tokens = []
-    num = ""
-    for ch in expr:
-        if ch.isdigit() or ch == ".":
-            num += ch
-        else:
-            if num:
-                tokens.append(("num", float(num)))
-                num = ""
-            if ch in ops:
-                tokens.append(("op", ch))
-    if num:
-        tokens.append(("num", float(num)))
+# ====== Вычисления ======
+def evaluate(text: str) -> float:
+    """sum: term (+|- term)*   term: unary (*|/ unary)*
+    unary: -unary | power      power: atom (^ unary)?
+    atom: √atom | число"""
+    tokens = re.findall(r"\d+\.?\d*|\.\d+|[-+*/^√]", text)
+    pos = 0
 
-    if not tokens:
-        return "0"
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
 
-    for op_char in ("*", "/"):
-        i = 1
-        while i < len(tokens):
-            if tokens[i] == ("op", op_char):
-                a = tokens[i - 1][1]
-                b = tokens[i + 1][1]
-                if op_char == "/" and b == 0:
-                    return "Error"
-                val = ops[op_char](a, b)
-                tokens[i - 1 : i + 2] = [("num", val)]
-            else:
-                i += 1
+    def take():
+        nonlocal pos
+        token = peek()
+        pos += 1
+        return token
 
-    result = tokens[0][1]
-    for i in range(1, len(tokens), 2):
-        if tokens[i][0] == "op":
-            b = tokens[i + 1][1]
-            if tokens[i][1] == "+":
-                result += b
-            elif tokens[i][1] == "-":
-                result -= b
+    def parse_atom():
+        token = take()
+        if token == "√":
+            value = parse_atom()
+            if value < 0:
+                raise ValueError("корень из отрицательного")
+            return math.sqrt(value)
+        if token is None or token in OPERATORS:
+            raise ValueError("ожидалось число")
+        return float(token)
 
-    if result == int(result):
-        return str(int(result))
-    return str(result)
+    def parse_power():
+        base = parse_atom()
+        if peek() == "^":
+            take()
+            result = base ** parse_unary()
+            if isinstance(result, complex):
+                raise ValueError("комплексное число")
+            return result
+        return base
+
+    def parse_unary():
+        if peek() == "-":
+            take()
+            return -parse_unary()
+        return parse_power()
+
+    def parse_term():
+        value = parse_unary()
+        while peek() in ("*", "/"):
+            op = take()
+            rhs = parse_unary()
+            value = value * rhs if op == "*" else value / rhs
+        return value
+
+    def parse_sum():
+        value = parse_term()
+        while peek() in ("+", "-"):
+            op = take()
+            rhs = parse_term()
+            value = value + rhs if op == "+" else value - rhs
+        return value
+
+    value = parse_sum()
+    if pos != len(tokens):
+        raise ValueError("лишние символы")
+    return value
+
+
+def calculate(text: str) -> str:
+    try:
+        value = evaluate(text)
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return "Error"
+    if not math.isfinite(value):
+        return "Error"
+
+    if value == int(value):
+        s = str(int(value))
+        return s if len(s) <= MAX_LEN else "Error"
+
+    for decimals in range(MAX_LEN, -1, -1):
+        s = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
+        if len(s) <= MAX_LEN and s not in ("0", "-0"):
+            return s
+    return "Error"
+
+
+# ====== Ввод кнопок ======
+def press(token: str):
+    global expr, fresh
+
+    if expr == "Error":
+        expr = ""
+    if fresh and (token.isdigit() or token in (".", "√")):
+        expr = ""
+    fresh = False
+
+    last = expr[-1:]
+
+    if token == "C":
+        expr = ""
+    elif token == "BS":
+        expr = expr[:-1]
+    elif token == "=":
+        if expr:
+            expr = calculate(expr)
+            fresh = True
+    elif token.isdigit():
+        if len(expr) < MAX_LEN:
+            expr += token
+    elif token == ".":
+        current = re.split(r"[-+*/^√]", expr)[-1]
+        if "." not in current:
+            add = "." if current else "0."
+            if len(expr) + len(add) <= MAX_LEN:
+                expr += add
+    elif token == "√":
+        if len(expr) < MAX_LEN and (last == "" or last in OPERATORS + "√"):
+            expr += "√"
+    else:  # + - * / ^
+        if last and (last.isdigit() or last == ".") and len(expr) < MAX_LEN:
+            expr += token
+
+
+# ====== Рисование ======
+def pretty(text: str) -> str:
+    text = re.sub(
+        r"\^(\d+)(?![\d.])",
+        lambda m: m.group(1).translate(SUPERSCRIPT),
+        text,
+    )
+    return text.replace("*", "×").replace("/", "÷").replace("-", "−")
 
 
 def draw():
     os.system("clear" if os.name == "posix" else "cls")
+    shown = pretty(expr)
+    pad = max(0, MAX_LEN - len(shown))
     print(" ================")
-    pad = MAX_LEN - len(expr)
-    print(f" |{expr}{' ' * pad}|V:03|")
+    print(f" |{shown}{' ' * pad}|V:04|")
     print(" ================")
-    for row in range(4):
+    mode_labels = {0: "calc", 1: "exit"}
+    for row in range(ROWS):
         print(" | ", end="")
-        for col in range(4):
-            num = col + 1 + row * 4
-            ch = BUTTONS[num]
+        for col in range(COLS):
+            num = col + 1 + row * COLS
+            label = BUTTONS[num][0]
             if num == cursor:
-                print(f"\033[31m{ch}\033[0m ", end="")
+                print(f"\033[31m{label}\033[0m ", end="")
             else:
-                print(f"{ch} ", end="")
-        mode_labels = {0: "calc", 1: "exit"}
-        label = mode_labels.get(row, "    ")
+                print(f"{label} ", end="")
+        text = mode_labels.get(row, "    ")
         if row == mode_idx:
-            print(f"|\033[31m{label}\033[0m|")
+            print(f"|\033[31m{text}\033[0m|")
         else:
-            print(f"|{label}|")
+            print(f"|{text}|")
     print(" ================")
 
 
-# ====== Input calc ======
-EXIT = "\x03"    # Ctrl+C
-EXIT_MODE = "q"  # Q
-ENTER = "\r"     # Enter
+# ====== Input ======
+EXIT = "\x03"
+EXIT_MODE = "q"
+ENTER = "\r"
+UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 
-UP = "\x1b[A"    # up
-DOWN = "\x1b[B"  # down
-RIGHT = "\x1b[C" # right
-LEFT = "\x1b[D"  # left
 
 def input_calc() -> str:
-    global expr, cursor, chose_mode
+    global cursor
 
     key = getch()
+    total = len(LAYOUT)
 
     if key == EXIT:
         return "exit"
-
-    if key == UP:
-        cursor = max(1, cursor - 4)
-    elif key == DOWN:
-        cursor = min(16, cursor + 4)
+    if key == UP and cursor - COLS >= 1:
+        cursor -= COLS
+    elif key == DOWN and cursor + COLS <= total:
+        cursor += COLS
     elif key == RIGHT:
-        cursor = min(16, cursor + 1)
+        cursor = min(total, cursor + 1)
     elif key == LEFT:
         cursor = max(1, cursor - 1)
-
     elif key == ENTER:
-        ch = BUTTONS[cursor]
-        if ch == "x":
-            expr = ""
-        elif ch in ("*", "/", "+", "-"):
-            if len(expr) == 0 or len(expr) >= 8:
-                pass
-            elif expr and expr[0][-1] in ("*", "/", "+", "-"):
-                pass
-            else:
-                expr += ch
-        elif ch == "=":
-            expr = eval_expr(expr)
-        else:
-            if len(expr) < MAX_LEN - 1:
-                expr += ch
-
+        press(BUTTONS[cursor][1])
     elif key == EXIT_MODE:
         return "mode"
-
     return ""
+
 
 def input_exit() -> str:
     return "exit"
+
 
 def input_mode() -> str:
     global mode_idx, chose_mode
@@ -165,25 +239,22 @@ def input_mode() -> str:
     key = getch()
     if key == EXIT:
         return "exit"
-
     if key == UP:
         mode_idx = max(0, mode_idx - 1)
     elif key == DOWN:
         mode_idx = min(1, mode_idx + 1)
-
     if key == ENTER:
         chose_mode = False
-
     return ""
 
 
 def main():
-    global mode_idx, chose_mode
+    global chose_mode
 
     while True:
         draw()
 
-        if chose_mode == False:
+        if not chose_mode:
             match mode_idx:
                 case 0:
                     result = input_calc()

@@ -33,11 +33,15 @@ local lua_program = {
     "ltm_welc",
     "notelp",
 }
+-- Unicode
+local point = "\u{2022}"
+local rhombus = "\u{25C6}"
+--
 
 local function print_programs(code_array) 
     print("───────────────────────────────────")
     for i, name in ipairs(code_array) do
-        io.write(" " .. name)
+        io.write(   " " .. name)
 
         if i == #code_array then
             io.write(".\n")
@@ -52,10 +56,10 @@ end
 local function show_welcome_page()
     print("A collection of useful CLI utilities\nfor everyday tasks.")
 
-    print("\n\27[96m Python programs\27[0m")
+    print("\n\27[96m" .. rhombus .. " Python programs\27[0m")
     print_programs(python_program)
 
-    print("\n\27[96m Lua programs\27[0m")
+    print("\n\27[96m" .. rhombus .. " Lua programs\27[0m")
     print_programs(lua_program)
 
     print("")
@@ -85,7 +89,7 @@ local lua_program_desc = {
 local function print_help(code_array)
     print("───────────────────────────────────")
     for i, name in ipairs(code_array) do
-        io.write(" " .. name)
+        io.write(point .. " " .. name)
 
         if i == #code_array then
             io.write(".\n")
@@ -98,10 +102,10 @@ end
 local function show_help_page()
     print("Ltm_list documentation.")
     
-    print("\n\27[96m Python programs :\27[0m")
+    print("\n\27[96m" .. rhombus .. " Python programs :\27[0m")
     print_help(python_program_desc)
 
-    print("\n\27[96m Lua programs :\27[0m")
+    print("\n\27[96m" .. rhombus .. " Lua programs :\27[0m")
     print_help(lua_program_desc)
 end
 

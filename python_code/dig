@@ -1,0 +1,45 @@
+import time, psutil
+from rich.live import Live
+from rich.table import Table
+from rich import box
+
+ROWS = 15
+COLS = (
+    ("PID",  7,  "right"),
+    ("Имя",  25, "left"),
+    ("CPU%", 7,  "right"),
+    ("MEM%", 7,  "right"),
+)
+
+
+def build():
+    t = Table(
+        title=f"CPU {psutil.cpu_percent():3.0f}%   RAM {psutil.virtual_memory().percent:3.0f}%",
+        box=box.SIMPLE_HEAD,
+        width=sum(w for _, w, _ in COLS) + 3 * len(COLS) + 1,
+    )
+    for name, w, align in COLS:
+        t.add_column(name, width=w, min_width=w, max_width=w,
+                     justify=align, no_wrap=True, overflow="ellipsis")
+
+    procs = list(psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]))
+    procs.sort(key=lambda p: (-(p.info["cpu_percent"] or 0), p.info["pid"]))
+
+    for p in procs[:ROWS]:
+        i = p.info
+        t.add_row(
+            str(i["pid"]),
+            i["name"] or "?",
+            f'{i["cpu_percent"] or 0:.1f}',
+            f'{i["memory_percent"] or 0:.1f}',
+        )
+
+    for _ in range(ROWS - min(ROWS, len(procs))):
+        t.add_row("", "", "", "")
+    return t
+
+
+with Live(build(), refresh_per_second=4, screen=True) as live:
+    while True:
+        time.sleep(1)
+        live.update(build())

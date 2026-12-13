@@ -183,6 +183,16 @@ qrc -i https://example.com     # save 400x400 PNG to ~/Downloads
 qrc --invert https://example.com
 ```
 
+### `dig` — process monitor
+
+Shows a live table of the busiest processes with CPU and memory usage.
+
+```bash
+dig
+```
+
+The table refreshes every second. `Ctrl+C` — exit.
+
 ### `notelp` — notes
 
 A tiny notebook for the command line. Notes are saved in a single file, so they are available from any directory.

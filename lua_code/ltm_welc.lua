@@ -26,7 +26,7 @@ local python_program = {
     "cld",
     "keyfix",
     "qrc",
-    "dig",
+    "ptop",
     "notelp", 
 }
 
@@ -80,7 +80,7 @@ local python_program_desc = {
     "cld - clear screenshots and downloads",
     "keyfix - Fix text typed in the wrong keyboard layout",
     "qrc - QR code generator",
-    "dig - process monitor",
+    "ptop - process monitor",
 }
 
 local lua_program_desc = {

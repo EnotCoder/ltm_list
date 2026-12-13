@@ -183,12 +183,12 @@ qrc -i https://example.com     # save 400x400 PNG to ~/Downloads
 qrc --invert https://example.com
 ```
 
-### `dig` — process monitor
+### `ptop` — process monitor
 
 Shows a live table of the busiest processes with CPU and memory usage.
 
 ```bash
-dig
+ptop
 ```
 
 The table refreshes every second. `Ctrl+C` — exit.

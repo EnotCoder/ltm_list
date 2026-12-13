@@ -6,7 +6,7 @@ trap 'echo "Installation failed at line $LINENO." >&2' ERR
 SCRIPTS=(
     "dvi" "dins" "calc" "imgsh" "gh" "vfx"
     "vol" "snk" "tls" "cld" "keyfix" "qrc"
-    "dig"
+    "ptop"
 )
 
 # Lua programs. They are installed only if a Lua interpreter is available
@@ -271,6 +271,14 @@ echo "Existing files with matching names will be replaced."
 
 sudo -v
 sudo install -d -m 755 "$BIN_DIR"
+
+# Older versions installed the process monitor as `dig`, which conflicts with
+# the standard DNS utility. Remove that stale command if it is ours.
+LEGACY_BIN="$BIN_DIR/dig"
+if [ -f "$LEGACY_BIN" ] && [ "$(head -n 1 "$LEGACY_BIN")" = "#!$VENV/bin/python" ]; then
+    sudo rm -- "$LEGACY_BIN"
+    echo "Removed legacy command: $LEGACY_BIN"
+fi
 
 for name in "${INSTALLED[@]}"; do
     sudo install -m 755 "$STAGING/$name" "$BIN_DIR/$name"
